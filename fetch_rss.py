@@ -50,6 +50,31 @@ def _pub_ts(item):
     return dt
 
 
+def to_utc_iso(s):
+    """把各家 RSS 五花八门的发布时间统一转成 UTC 标准格式 "2026-12-09T18:00:00Z"。
+
+    为什么需要：各源的时区格式不同（GMT、+0000、美东 -0500、ISO 格式混着来），
+    直接保存原始字符串会让下游判断出错——网站的时间筛选和 Kimi 定时任务的
+    48 小时窗口都会拿不准。统一成 UTC 后只需记一条：北京时间 = UTC + 8 小时。
+    解析不出来的返回空字符串，原始值仍保留在 pubDateRaw 字段里备查。
+    """
+    if not s:
+        return ""
+    dt = None
+    try:
+        dt = parsedate_to_datetime(s)  # RFC822："Wed, 09 Dec 2026 13:00:00 -0500" 或 "... GMT"
+    except (TypeError, ValueError, AttributeError):
+        pass
+    if dt is None:  # 上面解析不了，再试 ISO 格式
+        try:
+            dt = datetime.fromisoformat(s.replace("Z", "+00:00"))  # "2026-11-30T02:26:00+00:00"
+        except (TypeError, ValueError, AttributeError):
+            return ""
+    if dt.tzinfo is None:  # 源站没写时区的，一律按 UTC 处理
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 def fetch_all_feeds():
     all_items = []
     for url in FEEDS:
@@ -96,6 +121,16 @@ def fetch_all_feeds():
 
     # 按真实时间倒序（修复原来按字符串排序导致的乱序）
     unique_items.sort(key=_pub_ts, reverse=True)
+
+    # ══════════════════════════════════════════════════════
+    #  【新增】写文件前，把所有条目的时间统一成 UTC 标准格式
+    #  pubDate    → 统一的 UTC 时间，如 "2026-12-09T18:00:00Z"
+    #  pubDateRaw → 源站原文，方便需要时排查
+    # ══════════════════════════════════════════════════════
+    for item in unique_items:
+        raw = item.get("pubDate", "")
+        item["pubDateRaw"] = raw
+        item["pubDate"] = to_utc_iso(raw)
 
     with open('rss-data.json', 'w', encoding='utf-8') as f:
         json.dump(unique_items, f, ensure_ascii=False, indent=2)
