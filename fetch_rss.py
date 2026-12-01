@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 
 from fetch_imf_ilo import fetch_imf_ilo_items
+from fetch_rhg import fetch_rhg_china
 
 FEEDS = [
   "https://www.atlanticcouncil.org/feed/",
@@ -125,6 +126,15 @@ def fetch_all_feeds():
         print(f"✅ 机构专用抓取（IMF/ILO/世行/UNCTAD）: 共 {len(extra)} 篇")
     except Exception as e:
         print(f"❌ 机构专用抓取失败（不影响其他源）: {e}")
+
+    # ══════════════════════════════════════════════════════
+    #  Rhodium Group 中国研究（无官方 RSS，由 fetch_rhg.py 解析列表页）
+    # ══════════════════════════════════════════════════════
+    try:
+        rhg = fetch_rhg_china()
+        all_items.extend(rhg)
+    except Exception as e:
+        print(f"❌ Rhodium Group 抓取失败（不影响其他源）: {e}")
 
     # 按链接去重
     seen = set()
